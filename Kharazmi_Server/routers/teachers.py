@@ -19,7 +19,7 @@ from schemas import (
 )
 from storage import storage_dir, resolve_existing
 from dependencies import get_db, check_admin_access, check_admin_or_secretary_access, check_user_login, get_enrollment_tuition_and_discount, SESSION_EXPIRY_DAYS, hash_password, verify_password, limiter, normalize_mobile, validate_image_upload
-from financial_calculations import calculate_enrollment_debt, calculate_enrollment_debt_breakdown
+
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill
 from fastapi.responses import StreamingResponse
@@ -286,35 +286,8 @@ def get_my_classes(
             if st:
                 student_names.append(f"{st.first_name} {st.last_name}")
 
-        # 3. همان منبع بدهیِ endpoint لیست کلاس‌های ادمین، برای بنر پنل معلم.
-        # همهٔ اعداد از breakdown همان enrollment می‌آیند؛ wallet کلی دانش‌آموز
-        # برای کلاس‌های دیگر این دانش‌آموز هرگز در بنر تکرار نمی‌شود.
-        total_debt = 0
-        debt_to_teacher = 0
-        debt_to_institute = 0
-        unpaid_sessions_total = 0   # فقط اطلاع‌رسانی بنر؛ روی محاسبهٔ مالی اثری ندارد
-        sessions_billed_total = 0
-        all_enrollments = (
-            db.query(Enrollment)
-            .filter(Enrollment.is_deleted == False)
-            .filter(Enrollment.course_id == c.id)
-            .all()
-        )
-        for en in all_enrollments:
-            st = db.query(Student).filter(Student.id == en.student_id, Student.is_deleted == False).first()
-            if not st:
-                continue
-            # FIX(class-debt): کیف کل دانش‌آموز را برای هر کلاس تکرار نکن؛
-            # در دانش‌آموز چندکلاسه این کار بدهی را چندبرابر نشان می‌داد. breakdown
-            # فقط خواندنی است و بر اساس paymentهای لینک‌شده و charge همان کلاس است.
-            breakdown = calculate_enrollment_debt_breakdown(db, en)
-            debt_to_teacher += breakdown["debt_teacher"]
-            debt_to_institute += breakdown["debt_institute"]
-            total_debt += breakdown["debt"]
-            unpaid_sessions_total += int(breakdown.get("unpaid_sessions", 0) or 0)
-            sessions_billed_total += int(breakdown.get("sessions_billed", 0) or 0)
-
-        # 4. Build Result Dictionary
+        # 3. Build a minimal class result; financial details are available only
+        # through the dedicated finance views, not the teacher class-list endpoint.
         class_teacher = c.teacher
         class_teacher_name = (
             f"{class_teacher.first_name} {class_teacher.last_name}".strip()
@@ -328,13 +301,8 @@ def get_my_classes(
                 "grade_level": c.grade_level,
                 "is_admin_approved": c.is_admin_approved,
                 "is_suspended": c.is_suspended if c.is_suspended is not None else False,
-                "students_preview": student_names,  # <--- CRITICAL NEW FIELD
+                "students_preview": student_names,
                 "bg_color": c.bg_color or "#FFFFFF",
-                "total_debt": total_debt,
-                "debt_to_teacher": debt_to_teacher,
-                "debt_to_institute": debt_to_institute,
-                "unpaid_sessions": unpaid_sessions_total,
-                "sessions_billed": sessions_billed_total,
                 "enrollment_id": None,
                 "course_id": c.id,
                 "course_title": c.title,

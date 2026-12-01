@@ -33,18 +33,6 @@
           "score": 19.0
         },
         {
-          "id": 2,
-          "title": "آزمون پیش‌نویس",
-          "course_title": "فیزیک دوکلاسه",
-          "date": "1405/07/01",
-          "duration": 45,
-          "description": "",
-          "due_date": "",
-          "max_score": 20.0,
-          "status": "pending",
-          "score": null
-        },
-        {
           "id": 99,
           "title": "آزمون مرزی اعشاری",
           "course_title": "ریاضی پایه فعال",
@@ -145,6 +133,7 @@
           "description": "حل تمرین",
           "due_date": "1405/07/01",
           "status": "submitted",
+          "max_score": 20.0,
           "score": null,
           "feedback": null
         },
@@ -155,6 +144,7 @@
           "description": "",
           "due_date": "",
           "status": "pending",
+          "max_score": 20.0,
           "score": null,
           "feedback": null
         }
@@ -192,9 +182,43 @@
     "large_long_amount": [],
     "null_optional": [],
     "empty_string": [],
-    "empty_list": []
+    "empty_list": [
+      {
+        "field": "is_admin_approved",
+        "kind": "silent-zero",
+        "detail": "Gson leaves the non-null Boolean at False; a missing/null wire value can display a false default",
+        "line": 27,
+        "source": "KharazmiAdmin/app/src/main/java/com/example/kharazmiadmin/TeacherDashboardActivity.kt"
+      },
+      {
+        "field": "is_suspended",
+        "kind": "silent-zero",
+        "detail": "Gson leaves the non-null Boolean at False; a missing/null wire value can display a false default",
+        "line": 28,
+        "source": "KharazmiAdmin/app/src/main/java/com/example/kharazmiadmin/TeacherDashboardActivity.kt"
+      }
+    ]
   },
-  "gson_issue_count": 0,
+  "gson_issue_count": 2,
+  "confirmed_contract_issue_count": 0,
+  "confirmed_contract_issues": [],
+  "resolved_decision": {
+    "id": "Q-006",
+    "removed_financial_fields": [
+      "total_debt",
+      "debt_to_teacher",
+      "debt_to_institute"
+    ],
+    "dialog_fields": [
+      "id",
+      "title",
+      "code"
+    ],
+    "nonblocking_model_defaults": [
+      "is_admin_approved",
+      "is_suspended"
+    ]
+  },
   "expected": {
     "decimal_max_score": 12.5,
     "large_long_amount": 2147483649,
@@ -203,6 +227,8 @@
       "homework_due_date": ""
     },
     "empty_lists_are_lists": true,
-    "gson_issue_count": 0
+    "gson_issue_count": 2,
+    "confirmed_contract_issue_count": 0,
+    "resolved_decision": "Q-006"
   }
 }

@@ -20,5 +20,14 @@ def test_boundary_seed_route_and_gson_contracts():
         "homework_99_due_date": "",
         "incomplete_students_preview_are_lists": True,
     }
-    assert report["gson_issue_count"] == 0
-    assert all(not issues for issues in report["gson_vectors"].values())
+    assert report["gson_issue_count"] == 2
+    assert report["confirmed_contract_issue_count"] == 0
+    assert report["confirmed_contract_issues"] == []
+    assert report["resolved_decision"]["id"] == "Q-006"
+    assert report["resolved_decision"]["removed_financial_fields"] == [
+        "total_debt", "debt_to_teacher", "debt_to_institute",
+    ]
+    assert {issue["field"] for issue in report["gson_vectors"]["empty_list"]} == {
+        "is_admin_approved", "is_suspended",
+    }
+    assert all(not issues for key, issues in report["gson_vectors"].items() if key != "empty_list")

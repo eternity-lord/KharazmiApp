@@ -1,7 +1,8 @@
 # سناریوی واقعی اسکرین‌شات #۸: دو کلاس جدا، یک معلم، یک دانش‌آموز.
-# بدهی هر نما (لیست دانش‌آموزان، جزئیات، گزارش کلاس، بنر مدیریت کلاس و بنر پنل معلم) باید فقط مال
-# «همان کلاس» باشد و جلسهٔ یک کلاس هرگز به کلاس دیگر نشت نکند؛ و اعداد یکسان فقط وقتی مجازند که هر
-# دو کلاس واقعاً جلسهٔ شارژشدهٔ خودشان را داشته باشند (مثلاً حاضر در A و غایبِ جریمه‌شده در B).
+# بدهی نماهای مالیِ مجاز (لیست دانش‌آموزان، جزئیات، گزارش کلاس و بنر مدیریت کلاس) باید فقط مال
+# «همان کلاس» باشد و جلسهٔ یک کلاس هرگز به کلاس دیگر نشت نکند. فهرست کلاس پنل معلم عمداً هیچ
+# فیلد مالی برنمی‌گرداند؛ اعداد یکسان فقط وقتی مجازند که هر دو کلاس واقعاً جلسهٔ شارژشدهٔ خودشان
+# را داشته باشند (مثلاً حاضر در A و غایبِ جریمه‌شده در B).
 # همهٔ مسیرها از طریق HTTP و endpointهای واقعی ساخته می‌شوند (نه درج مستقیم تراکنش).
 from test_e2e_class_enrollment_attendance_finance import ClassFlowWorld, hdr
 
@@ -30,7 +31,12 @@ class TestTwoClassesSameTeacherAndStudent(ClassFlowWorld):
         self.assertEqual((v["full"]["debt_teacher"], v["full"]["debt_institute"]), (debt_teacher, debt_institute))
         self.assertEqual((v["det"]["debt_teacher"], v["det"]["debt_institute"]), (debt_teacher, debt_institute))
         self.assertEqual((v["banner"]["debt_to_teacher"], v["banner"]["debt_to_institute"]), (debt_teacher, debt_institute))
-        self.assertEqual((v["teacher"]["debt_to_teacher"], v["teacher"]["debt_to_institute"]), (debt_teacher, debt_institute))
+        teacher_financial_fields = {
+            "total_debt", "debt_to_teacher", "debt_to_institute",
+            "unpaid_sessions", "sessions_billed",
+        }
+        self.assertEqual(v["teacher"]["id"], course_id)
+        self.assertTrue(teacher_financial_fields.isdisjoint(v["teacher"]))
         if v["rep"].status_code == 200:
             info = v["rep"].json()["info"]
             self.assertEqual((info["debt_to_teacher"], info["debt_to_institute"]), (debt_teacher, debt_institute))
@@ -47,7 +53,8 @@ class TestTwoClassesSameTeacherAndStudent(ClassFlowWorld):
         # فیلدهای جدید بنر: A بابت یک جلسه، B هیچ جلسهٔ شارژشده‌ای ندارد
         self.assertEqual((va["banner"]["unpaid_sessions"], va["banner"]["sessions_billed"]), (1, 1))
         self.assertEqual((vb["banner"]["unpaid_sessions"], vb["banner"]["sessions_billed"]), (0, 0))
-        self.assertEqual((va["teacher"]["unpaid_sessions"], vb["teacher"]["sessions_billed"]), (1, 0))
+        self.assertNotIn("unpaid_sessions", va["teacher"])
+        self.assertNotIn("sessions_billed", vb["teacher"])
 
     def test_2_equal_numbers_are_legitimate_only_when_each_class_has_its_own_charge(self):
         """همان چیزی که اسکرین‌شات می‌دهد: A حاضر (۱۰۰٪)، B غایب غیرموجه (۰٪) با جریمهٔ یک جلسه."""

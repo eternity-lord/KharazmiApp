@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from typing import List, Optional
-from pydantic import BaseModel
+from typing import Annotated, List, Optional
+from pydantic import BaseModel, StringConstraints
 import datetime
 
 import models
@@ -10,18 +10,75 @@ from dependencies import get_db, check_admin_access, check_user_login, ensure_st
 
 router = APIRouter()
 
+
+def _iran_today():
+    from zoneinfo import ZoneInfo
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    return now_utc.astimezone(ZoneInfo("Asia/Tehran")).date()
+
+
 # Pydantic schema
+RequiredText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class RuleCreateRequest(BaseModel):
-    name: str
+    name: RequiredText
     condition_type: str
     threshold: float
-    action_type: str
+    action_type: RequiredText
+    confirm_unknown_action: bool = False
 
 class RuleUpdateRequest(BaseModel):
-    name: Optional[str] = None
+    name: Optional[RequiredText] = None
     threshold: Optional[float] = None
-    action_type: Optional[str] = None
+    action_type: Optional[RequiredText] = None
     active: Optional[bool] = None
+    confirm_unknown_action: bool = False
+
+
+# Approved condition/action pairs mirror the established default automation rules.
+# Legacy database rows are never rewritten: GET /automation/rules reports their
+# validity, while newly submitted combinations are validated before any mutation.
+ALLOWED_ACTIONS_BY_CONDITION = {
+    "attendance_low": {"parent_notification"},
+    "absence_high": {"parent_alert"},
+    "installment_due": {"parent_notification"},
+    "installment_overdue": {"parent_notification"},
+    "homework_deadline": {"student_notification"},
+    "grade_low": {"parent_alert"},
+    "student_inactive": {"crm_reminder"},
+    "lead_uncontacted": {"crm_reminder"},
+}
+VALID_CONDITIONS = set(ALLOWED_ACTIONS_BY_CONDITION)
+VALID_ACTIONS = set().union(*ALLOWED_ACTIONS_BY_CONDITION.values()) | {
+    "parent_alert", "student_notification", "teacher_alert", "sms",
+}
+
+
+def _invalid_pair_error(condition: str, action: str) -> HTTPException:
+    allowed = sorted(ALLOWED_ACTIONS_BY_CONDITION.get(condition, set()))
+    allowed_text = ", ".join(allowed) if allowed else "هیچ اقدام مجازی تعریف نشده"
+    return HTTPException(
+        status_code=422,
+        detail={
+            "code": "invalid_action_for_condition",
+            "message": f"اقدام «{action}» برای شرط «{condition}» مجاز نیست؛ اقدام‌های مجاز: {allowed_text}",
+            "condition_type": condition,
+            "action_type": action,
+            "allowed_action_types": allowed,
+        },
+    )
+
+
+def _unknown_action_error() -> HTTPException:
+    return HTTPException(
+        status_code=400,
+        detail={
+            "code": "unknown_action",
+            "message": "نوع عملیات نامعتبر است",
+            "can_continue": True,
+        },
+    )
 
 
 # Helper function to trigger notification action
@@ -69,13 +126,12 @@ def create_automation_rule(
     db: Session = Depends(get_db),
     _: str = Depends(check_admin_access)
 ):
-    valid_conditions = ["attendance_low", "absence_high", "installment_due", "installment_overdue", "homework_deadline", "grade_low", "student_inactive", "lead_uncontacted"]
-    valid_actions = ["parent_notification", "parent_alert", "student_notification", "teacher_alert", "crm_reminder", "sms"]
-    
-    if req.condition_type not in valid_conditions:
+    if req.condition_type not in VALID_CONDITIONS:
         raise HTTPException(status_code=400, detail="نوع شرط نامعتبر است")
-    if req.action_type not in valid_actions:
-        raise HTTPException(status_code=400, detail="نوع عملیات نامعتبر است")
+    if req.action_type in VALID_ACTIONS and req.action_type not in ALLOWED_ACTIONS_BY_CONDITION[req.condition_type]:
+        raise _invalid_pair_error(req.condition_type, req.action_type)
+    if req.action_type not in VALID_ACTIONS and not req.confirm_unknown_action:
+        raise _unknown_action_error()
         
     new_rule = AutomationRule(
         name=req.name,
@@ -101,6 +157,14 @@ def update_automation_rule(
     if not rule:
         raise HTTPException(status_code=404, detail="قانون مورد نظر یافت نشد")
         
+    # Validate the requested pair before assigning any other field, so a rejected
+    # action cannot leave a dirty name/threshold change in the same session.
+    if req.action_type is not None:
+        if req.action_type in VALID_ACTIONS and req.action_type not in ALLOWED_ACTIONS_BY_CONDITION.get(rule.condition_type, set()):
+            raise _invalid_pair_error(rule.condition_type or "", req.action_type)
+        if req.action_type not in VALID_ACTIONS and not req.confirm_unknown_action:
+            raise _unknown_action_error()
+
     if req.name is not None:
         rule.name = req.name
     if req.threshold is not None:
@@ -119,7 +183,28 @@ def get_automation_rules(
     db: Session = Depends(get_db),
     _: str = Depends(check_admin_access)  # FIX (L14/Y4): قوانین اتوماسیون — فقط ادمین (متقارن با create/update/run)
 ):
-    return db.query(AutomationRule).all()
+    result = []
+    for rule in db.query(AutomationRule).all():
+        allowed = sorted(ALLOWED_ACTIONS_BY_CONDITION.get(rule.condition_type, set()))
+        pair_valid = rule.action_type in allowed
+        result.append({
+            "id": rule.id,
+            "name": rule.name,
+            "condition_type": rule.condition_type,
+            "threshold": rule.threshold,
+            "action_type": rule.action_type,
+            "active": rule.active,
+            # Read-only diagnostic; legacy rows are reported, never rewritten.
+            "action_validation": {
+                "valid": pair_valid,
+                "allowed_action_types": allowed,
+                "message": None if pair_valid else (
+                    f"قانون قدیمی: اقدام «{rule.action_type}" +
+                    f"» برای شرط «{rule.condition_type}» معتبر نیست"
+                ),
+            },
+        })
+    return result
 
 
 @router.get("/automation/logs")
@@ -216,10 +301,13 @@ def run_automation_engine(
             # FIX H3-B1: due_date is Jalali (mixed with Gregorian 1st installments); SQL string compare vs Gregorian tomorrow can never match.
             # Fetch unpaid + filter as real dates in Python via the central converter.
             from today_summary import parse_project_date  # lazy import, same pattern as routers/analytics.py
-            tomorrow_date = datetime.datetime.now().date() + datetime.timedelta(days=1)
+            tomorrow_date = _iran_today() + datetime.timedelta(days=1)
             installments = db.query(Installment).filter(Installment.is_deleted == False).filter(Installment.is_paid == False).all()
             for inst in installments:
                 if parse_project_date(inst.due_date) != tomorrow_date:
+                    continue
+                # Q-017: installment thresholds are Toman and inclusive at equality.
+                if int(inst.amount or 0) < float(rule.threshold or 0):
                     continue
                 enroll = db.query(Enrollment).filter(Enrollment.id == inst.enrollment_id).first()
                 if enroll:
@@ -241,11 +329,14 @@ def run_automation_engine(
             # FIX: Bug 13 - exclude archived Installment rows from this active view.
             # FIX H3-B1: same as installment_due above — overdue must compare real dates, not Jalali-vs-Gregorian strings.
             from today_summary import parse_project_date  # repeated: elif branches are independent scopes at runtime
-            today_date = datetime.datetime.now().date()
+            today_date = _iran_today()
             overdue = db.query(Installment).filter(Installment.is_deleted == False).filter(Installment.is_paid == False).all()
             for inst in overdue:
                 due = parse_project_date(inst.due_date)
                 if due is None or due >= today_date:
+                    continue
+                # Q-017: threshold is a Toman amount; equality must trigger.
+                if int(inst.amount or 0) < float(rule.threshold or 0):
                     continue
                 enroll = db.query(Enrollment).filter(Enrollment.id == inst.enrollment_id).first()
                 if enroll:
@@ -323,24 +414,24 @@ def run_automation_engine(
                     Attendance.student_id == s.id,
                     Attendance.is_deleted == False,   # FIX (F-S2)
                 ).order_by(SessionLog.date.desc()).first()
-                if last_attendance:
-                    try:
-                        session_dt = datetime.datetime.strptime(last_attendance.session_log.date, "%Y/%m/%d")
-                        days_diff = (datetime.datetime.now() - session_dt).days
-                        if days_diff > rule.threshold:
-                            title = "👤 پیگیری وضعیت دانش‌آموز غیرفعال"
-                            body = f"دانش‌آموز {s.first_name} {s.last_name} بیش از {days_diff} روز است که فعالیت آموزشی (حضور و غیاب) نداشته است."
-                            already = db.query(AutomationLog).filter(
-                                AutomationLog.rule_id == rule.id,
-                                AutomationLog.details.like(f"%Inactive Student #{s.id}%"),
-                                AutomationLog.triggered_at >= datetime.datetime.utcnow() - datetime.timedelta(days=30)
-                            ).first()
-                            if not already:
-                                # Trigger parent or admin alert
-                                trigger_notification_action(db, rule.id, s.id, "parent", title, f"دانش‌آموز گرامی، مدتی است در کلاس‌ها غایب هستید. جهت هماهنگی با مدیریت تماس بگیرید.", f"Inactive Student #{s.id} with last activity {days_diff} days ago.")
-                                triggered_count += 1
-                    except Exception:
-                        pass
+                if last_attendance and last_attendance.session:
+                    from today_summary import parse_project_date
+                    session_date = parse_project_date(last_attendance.session.date)
+                    if session_date is None:
+                        continue
+                    days_diff = (_iran_today() - session_date).days
+                    if days_diff > rule.threshold:
+                        title = "👤 پیگیری وضعیت دانش‌آموز غیرفعال"
+                        body = f"دانش‌آموز {s.first_name} {s.last_name} بیش از {days_diff} روز است که فعالیت آموزشی (حضور و غیاب) نداشته است."
+                        already = db.query(AutomationLog).filter(
+                            AutomationLog.rule_id == rule.id,
+                            AutomationLog.details.like(f"%Inactive Student #{s.id}%"),
+                            AutomationLog.triggered_at >= datetime.datetime.utcnow() - datetime.timedelta(days=30)
+                        ).first()
+                        if not already:
+                            # Trigger parent or admin alert
+                            trigger_notification_action(db, rule.id, s.id, "parent", title, f"دانش‌آموز گرامی، مدتی است در کلاس‌ها غایب هستید. جهت هماهنگی با مدیریت تماس بگیرید.", f"Inactive Student #{s.id} with last activity {days_diff} days ago.")
+                            triggered_count += 1
 
         # 8. Lead not contacted for X days (lead_uncontacted)
         elif rule.condition_type == "lead_uncontacted":

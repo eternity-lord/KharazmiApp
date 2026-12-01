@@ -1,10 +1,12 @@
 # گزارش جاروب خودکار همهٔ routeها
 
-**snapshot:** 2026-09-28 — **branch:** `arena/01a0c9b8-kharazmiapp`
+**snapshot:** 1405/07/13 (وقت ایران) — **branch:** `arena/01a10aa8-kharazmiapp`
 
 **ابزارها:** `tests/route_audit/sweep/run_sweep.py`، `run_contract.py`، `run_boundary.py` و `run_large.py`
 
 **داده:** همهٔ fixtureها در SQLite موقت `/tmp` ساخته شدند؛ `Kharazmi_Server/gaj_db.db` لمس نشد.
+
+Artifactهای JSON مقدار خام wire/API را برای بازتولید دقیق حفظ می‌کنند؛ این مقدارها راهنمای نمایش نیستند. هر تاریخ قابل‌مشاهده برای کاربر باید با تقویم شمسی و قالب ایران (وقت تهران) نمایش داده شود؛ مقادیر مالی numeric در API برحسب تومان‌اند و UI باید واحد `تومان` را آشکارا نشان دهد.
 
 ## route sweep پس از فیکس‌ها
 
@@ -16,40 +18,44 @@
 | payload نامعتبر با status 500 | 0 |
 | empty probe | 11 |
 | empty probe با list=`null` | 0 |
-| پاسخ non-JSON مورد انتظار | 13 (Excel/PDF/HTML/ResponseBody) |
+| پاسخ non-JSON مشاهده‌شده | 14 (Excel/PDF/HTML/ResponseBody و پاسخ‌های خالی مطابق route) |
+| statusهای اصلی | `200:182`, `400:18`, `401:1`, `404:7`, `409:5`, `422:8`; 403=0 |
+| actorها | admin=168، teacher=21، student=18، public=9، parent=5 |
+| statusهای invalid | `422:146`, `200:71`, `400:3`, `404:1`; 500=0 |
 
-جزئیات status/shape در `tests/route_audit/sweep/report.json` و `report.csv` ثبت شده است. 4 مورد contract ثبت‌شده بعد از فیکس پاسخ server/client اکنون assertion عادی دارند و هیچ entry دارای issue باقی نمانده است.
+جزئیات status/shape در `tests/route_audit/sweep/report.json` و `report.csv` ثبت شده است. چهار assertion عادی `RA-sweep-01..04` باقی‌اند؛ contract report در سه route entry مجموعاً 9 raw Kotlin/Gson candidate (5 missing-non-null و 4 silent-zero) دارد. Q-006 حل شده؛ دو default غیرمصرف‌شدهٔ `is_admin_approved`/`is_suspended` باگ قطعی نیستند. Candidateهای Q-007/Q-008 نیز باگ تأییدشده محسوب نمی‌شوند.
 
 ## Retrofit/Gson contract sweep پس از فیکس‌ها
 
 | شاخص | مقدار |
 |---|---:|
-| declaration | 162 |
-| method/path یکتای خام | 151 |
+| declaration | 170 |
+| method/path یکتای خام | 159 |
+| route یکتای static | 157 |
 | `@Url` dynamic | 1 |
-| static call با route معادل | 150 |
 | static call بدون route معادل | 0 |
-| route response با status غیرموفق | 49 (پیش‌شرط/نقش/بدنهٔ generic؛ باگ 500 نیست) |
+| route response با status غیرموفق | 29 (پیش‌شرط/نقش/بدنهٔ generic؛ باگ 500 نیست) |
+| successful non-JSON | 4 |
 | parse/overflow | 0 |
-| NPE بالقوه از non-null missing | 0 |
+| NPE بالقوه از non-null missing | 5 raw candidates |
 | missing list key | 0 |
-| silent zero | 0 |
-| entry دارای issue | 0 |
+| silent zero | 4 raw candidates |
+| empty JSON body / missing key / simulation gap | 0 / 0 / 0 |
 | assertion عادی RA-sweep | 4 (`RA-sweep-01..04`) |
 
-`contract-report.json` آخرین بار پس از `RA-parent-01` تولید شده و `issues=[]` برای همهٔ entryها دارد. `O-02`، `O-12` و `O-19` عمداً تغییر نکرده‌اند.
+`contract-report.json` در آخرین اجرای 1405/07/13 پس از fixهای audit بازتولید شد؛ شمارنده‌های simulator candidateهای خام‌اند و سه route entry را پوشش می‌دهند (Q-006 حل‌شده؛ Q-007/Q-008 باز)، نه باگ‌های تأییدشده. O-19 در server و Kotlin/source contract تست شده است؛ manual O-19 QA، Firebase runtime، Android build و device اجرا نشده‌اند. `android-api-current.csv` و `android-route-diff.md` با 170 declaration جاری بازتولید شدند؛ ورودی تاریخی Retrofit 162 declaration و 8 declaration اختلاف دارد.
 
 ## seed مرزی مستقل
 
 `tests/route_audit/sweep/boundary_seed.py` روی DB موقت جدا از seed عادی این موارد را اضافه می‌کند:
 
 - `max_score=12.5` در Exam؛
-- مبلغ `2^31+1 = 2147483649` در Transaction؛
+- مبلغ `2^31+1 = 2,147,483,649 تومان` در Transaction؛
 - فیلدهای اختیاری `null` در description/profile image؛
 - رشتهٔ خالی در تاریخ transaction و due_date homework؛
 - `students_preview=[]` به‌عنوان empty list.
 
-اجرای `run_boundary.py`: **4 route، status 500 برابر 0، Gson issue برابر 0**. مقادیر واقعی در `boundary-report.json` ثبت شده‌اند و `test_boundary_seed.py` آن‌ها را دقیق assert می‌کند.
+اجرای `run_boundary.py`: **4 route، status 500 برابر 0، 2 raw Gson-candidate و 0 مورد تأییدشده**؛ هر دو candidate، `is_admin_approved` و `is_suspended` هستند که dialog مصرف نمی‌کند (Q-006 حل‌شده). مقادیر واقعی در `boundary-report.json` ثبت شده‌اند و `test_boundary_seed.py` آن‌ها را دقیق assert می‌کند.
 
 ## seed حجیم و limit/order/filter
 

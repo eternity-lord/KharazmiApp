@@ -436,13 +436,29 @@ def end_live_session(
         db.commit()
         raise
 
+    session_id = result.get("session_id")
+    details = result.get("details")
+    message = "جلسه‌ی زنده پایان یافت و محاسبات مالی انجام شد."
+    if session_id is None:
+        # No eligible attendance means no SessionLog was created. Keep the end_live
+        # response honest and complete for the LiveEndResponse financial DTO.
+        message = result.get("message") or message
+        if isinstance(details, dict):
+            details = {
+                "present_count": 0,
+                "cost_per_student": 0,
+                "teacher_share": 0,
+                "institute_share": 0,
+                **details,
+            }
+
     return {
-        "message": "جلسه‌ی زنده پایان یافت و محاسبات مالی انجام شد.",
+        "message": message,
         "live_session_id": live.id,
         "ended_automatically": live.ended_automatically,
-        "session_id": result.get("session_id"),
+        "session_id": session_id,
         "session_code": result.get("session_code"),
-        "details": result.get("details"),
+        "details": details,
     }
 
 

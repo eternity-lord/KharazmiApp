@@ -62,13 +62,13 @@
 
 ## باگ‌ها و xfailها
 
-آخرین اجرای کامل `PYTHONPATH=. /tmp/kharazmi-route-audit-venv/bin/pytest -q tests/route_audit --basetemp=/tmp/kharazmi-route-audit-final-1405-07-13` در 1405/07/13:
+آخرین اجرای کامل `tests/route_audit` در 1405/07/13 (fixture ایزولهٔ خودش):
 
 ```text
-255 passed, 0 xfailed, 4 warnings in 25.60s
+255 passed, 0 xfailed, 4 warnings in 27.25s
 ```
 
-Full suite مستقل `Kharazmi_Server/tests` در این verification دوباره اجرا نشد؛ نتیجهٔ قبلی ثبت‌شده 1,279 passed و 87 warnings است، نه نتیجهٔ تازهٔ این نوبت. checksum فعلی `Kharazmi_Server/gaj_db.db` همچنان `f048f8d118b33c4eaa944490594121d7` است؛ route suite و runnerهای ایزوله از DB موقت استفاده کردند.
+در همین verification، `Kharazmi_Server/tests/test_group1_blockers.py::TestLiveEnd409` نیز روی کپی موقت DB **4 passed** شد؛ کل `Kharazmi_Server/tests` روی کپی موقت جداگانه **1,280 passed, 86 warnings in 137.38s** بود. MD5 دیتابیس واقعی پیش و پس از اجرا دقیقاً `f048f8d118b33c4eaa944490594121d7` ماند. هیچ test به DB واقعی وصل نشد.
 
 O-19 / `RA-admin-19` بسته است: کلاس و history عملیاتی به‌طور پیش‌فرض بازمی‌گردند؛ checkbox خاموش تراکنش‌ها، اقساط و wallet را دست‌نخورده می‌گذارد؛ checkbox روشن فقط اثرهای مالیِ دارای provenance همان حذف را اتمی برمی‌گرداند. اعتبار خرج‌شده یا حذف قدیمی بی‌provenance مالی با 409 و بدون تغییر رد می‌شود. Android source/contract wiring تست شده، اما full Android build و device QA اجرا نشده‌اند. O-02 Firebase runtime نیز تا دریافت تنظیمات پروژه و تست device تأیید نشده است؛ fixهای دیگر و reproductionها در `bugs.md` هستند.
 

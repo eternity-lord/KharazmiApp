@@ -17,15 +17,35 @@ import retrofit2.http.Streaming
 // ==========================================
 
 // 1. اینترفیس قدیمی (برای حضور و غیاب و تایید کلاس)
+/**
+ * اینترفیس فاکتور (Invoice API)
+ * متدهای مربوط به جزئیات کلاس و حذف ثبت‌نام.
+ * - getClassDetails: دریافت جزئیات کلاس
+ * - deleteEnrollment: حذف ثبت‌نام دانش‌آموز
+ */
 interface InvoiceApi {
+    /**
+     * دریافت جزئیات کلاس
+     * ورودی: شناسه کلاس
+     * خروجی: پاسخ جزئیات کلاس
+     */
     @GET("classes/{id}/details")
     suspend fun getClassDetails(@Path("id") id: Int): ClassDetailsResponse
 
+    /**
+     * حذف ثبت‌نام
+     * ورودی: شناسه ثبت‌نام
+     * خروجی: پاسخ ساده
+     */
     @DELETE("enrollments/{enrollment_id}")
     suspend fun deleteEnrollment(@Path("enrollment_id") id: Int): SimpleResponse
 }
 
 // 2. اینترفیس جدید (برای ثبت حواله هوشمند)
+/**
+ * وضعیت کلاس دانش‌آموز (Student Class Status)
+ * مدل داده برای وضعیت کلاس، بدهی، و پرداخت.
+ */
 data class StudentClassStatus(
     val total_amount: Long,
     val paid_to_teacher: Long,
@@ -64,16 +84,44 @@ data class UnpaidSessionItem(
     val remaining_total: Long = 0
 )
 
+/**
+ * اینترفیس فاکتور جدید (New Invoice API)
+ * متدهای مربوط به جستجوی پیشرفته، ثبت پرداخت، پروفایل کامل دانش‌آموز، و وضعیت کلاس.
+ * - searchAdvanced: جستجوی پیشرفته مالی
+ * - submitPayment: ثبت پرداخت
+ * - getFullStudentProfile: دریافت پروفایل کامل دانش‌آموز
+ * - getStudentClassStatus: دریافت وضعیت کلاس دانش‌آموز
+ */
 interface NewInvoiceApi {
+    /**
+     * جستجوی پیشرفته مالی
+     * ورودی: متن جستجو
+     * خروجی: لیست نتایج جستجوی پیشرفته
+     */
     @GET("finance/search_advanced")
     suspend fun searchAdvanced(@Query("query") q: String): List<AdvancedSearchItem>
 
+    /**
+     * ثبت پرداخت
+     * ورودی: داده‌های پرداخت
+     * خروجی: پاسخ پرداخت
+     */
     @POST("finance/pay")
     suspend fun submitPayment(@Body data: FinanceSubmitData): FinanceResponse
 
+    /**
+     * دریافت پروفایل کامل دانش‌آموز
+     * ورودی: شناسه دانش‌آموز
+     * خروجی: پروفایل کامل دانش‌آموز
+     */
     @GET("admin/students/{id}/full_profile")
     suspend fun getFullStudentProfile(@Path("id") id: Int): FullStudentProfile
 
+    /**
+     * دریافت وضعیت کلاس دانش‌آموز
+     * ورودی: شناسه دانش‌آموز، شناسه کلاس (اختیاری)، کد کلاس (اختیاری)
+     * خروجی: وضعیت کلاس دانش‌آموز
+     */
     @GET("finance/student_class_status")
     suspend fun getStudentClassStatus(
         @Query("student_id") studentId: Int,
@@ -83,10 +131,31 @@ interface NewInvoiceApi {
 }
 
 // 3. اینترفیس‌های دیگر (اختیاری برای نظم بیشتر در آینده)
+/**
+ * اینترفیس کلاس (Class API)
+ * متدهای مربوط به لیست کلاس‌ها، تعلیق کلاس، و ...
+ * - getAllClasses: دریافت لیست تمام کلاس‌ها
+ * - suspendClass: تعلیق کلاس
+ * - suspendClassAdmin: تعلیق کلاس توسط مدیر
+ * - suspendBulkClasses: تعلیق دسته‌ای کلاس‌ها
+ * - updateClass: به‌روزرسانی کلاس
+ * - bulkApprove: تایید دسته‌ای کلاس‌ها
+ * - bulkReject: رد دسته‌ای کلاس‌ها
+ */
 interface ClassApi {
+    /**
+     * دریافت لیست تمام کلاس‌ها
+     * ورودی: هیچ‌کدام
+     * خروجی: لیست کلاس‌ها
+     */
     @GET("classes/list")
     suspend fun getAllClasses(): List<ClassListItem>
 
+    /**
+     * تعلیق کلاس
+     * ورودی: شناسه کلاس
+     * خروجی: پاسخ تعلیق
+     */
     @POST("classes/{id}/suspend")
     suspend fun suspendClass(@Path("id") id: Int): SuspendResponse
 
@@ -119,6 +188,13 @@ data class AdminClassUpdateRequest(
 )
 
 // ———————————————— اقساط شهریه (A1) — سه endpoint موجود سرور بدون UI ————————————————
+/**
+ * اینترفیس اقساط (Installment API)
+ * متدهای مربوط به ایجاد قسط، پرداخت قسط، یادآوری قسط، و ...
+ * - createInstallment: ایجاد قسط جدید
+ * - payInstallment: پرداخت قسط
+ * - remindInstallment: یادآوری قسط
+ */
 interface InstallmentApi {
     @POST("finance/installments")
     suspend fun createInstallment(@Body req: CreateInstallmentRequest): CreateInstallmentResponse
@@ -134,7 +210,17 @@ interface InstallmentApi {
     suspend fun remindInstallment(@Path("id") id: Int): RemindInstallmentResponse
 }
 
+/**
+ * اینترفیس داشبورد مالی (Finance Dashboard API)
+ * متدهای مربوط به داشبورد مالی دانش‌آموز.
+ * - getFinancialDashboard: دریافت داشبورد مالی
+ */
 interface FinanceDashboardApi {
+    /**
+     * دریافت داشبورد مالی دانش‌آموز
+     * ورودی: شناسه دانش‌آموز
+     * خروجی: پاسخ داشبورد مالی
+     */
     @GET("finance/student/{student_id}/dashboard")
     suspend fun getFinancialDashboard(@Path("student_id") studentId: Int): FinancialDashboardResponse
 }

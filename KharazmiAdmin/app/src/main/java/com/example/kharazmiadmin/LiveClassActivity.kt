@@ -348,6 +348,12 @@ class LiveClassActivity : BaseActivity() {
                         finish()
                         return@withContext
                     }
+                    if (res.sessionId == null) {
+                        // The live session closed, but no attendance rows were eligible for a SessionLog.
+                        Toast.makeText(this@LiveClassActivity, res.message, Toast.LENGTH_LONG).show()
+                        finish()
+                        return@withContext
+                    }
                     val teacherShare = res.details?.teacher_share ?: 0
                     val instShare = res.details?.institute_share ?: 0
                     Toast.makeText(

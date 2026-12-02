@@ -16,17 +16,40 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 
-// API
+/**
+ * APIهای اضافه کردن کلاس (Add Class API)
+ * این اینترفیس شامل متدهای مربوط به اضافه کردن کلاس و جستجوی معلمان است.
+ * متدها:
+ * - getTeachers: دریافت لیست معلمان برای انتخاب
+ * - createClass: ایجاد کلاس جدید با داده‌های ارسال‌شده
+ */
 interface AddClassApi {
+    /**
+     * دریافت لیست معلمان
+     * ورودی: هیچ‌کدام
+     * خروجی: لیست ساده معلمان (نام، شناسه، ...)
+     */
     @GET("teachers/list")
     suspend fun getTeachers(): List<TeacherSimple>
 
+    /**
+     * ایجاد کلاس جدید
+     * ورودی: داده‌های کلاس (نام، تاریخ، معلم، ...) و پرچم نادیده گرفتن تداخل (اختیاری)
+     * خروجی: پاسخ ایجاد کلاس (شناسه، کد، پیام)
+     */
     @POST("classes/create")
     suspend fun createClass(
         @Body data: ClassSubmitData,
         @retrofit2.http.Query("override") override: Boolean = false
     ): ClassResponse
 }
+
+/**
+ * فعالیت اضافه کردن کلاس (Add Class Activity)
+ * این فعالیت برای اضافه کردن کلاس جدید توسط مدیر استفاده می‌شود.
+ * وظایف: جستجوی معلمان، پر کردن فرم، ارسال درخواست به سرور، نمایش پیام.
+ */
+class AddClassActivity : AppCompatActivity() {
 
 class AddClassActivity : BaseActivity() {
 

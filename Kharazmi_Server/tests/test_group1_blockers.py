@@ -216,6 +216,39 @@ class TestLiveEnd409(Group1World):
         self.assertIn("از قبل بسته شده", again.json()["detail"])
         self.assertEqual(self.live_row(live_id).status, "ENDED")
 
+    def test_1d_ineligible_roster_returns_clear_no_record_result(self):
+        """No eligible rows closes live, but must not claim a SessionLog was registered."""
+        live_id = self.start_live(self.course_id).json()["live_session_id"]
+        saved = self.save_live_status(live_id, {"41": {"status": "Present", "excused": False}})
+        self.assertEqual(saved.status_code, 200, saved.text)
+
+        enrollment = self.db.query(models.Enrollment).filter(
+            models.Enrollment.student_id == 41,
+            models.Enrollment.course_id == self.course_id,
+            models.Enrollment.is_deleted == False,
+        ).first()
+        self.assertIsNotNone(enrollment)
+        enrollment.is_deleted = True
+        self.db.commit()
+
+        ended = self.end_live(live_id)
+        self.assertEqual(ended.status_code, 200, ended.text)
+        body = ended.json()
+        self.assertIsNone(body["session_id"])
+        self.assertEqual(
+            body["message"],
+            "جلسه‌ی زنده پایان یافت؛ هیچ ردیف حضور قابل‌ثبتی نداشت و جلسه‌ای ثبت نشد.",
+        )
+        self.assertEqual(body["details"], {
+            "present_count": 0,
+            "cost_per_student": 0,
+            "teacher_share": 0,
+            "institute_share": 0,
+            "skipped_student_ids": [41],
+        })
+        self.assertEqual(len(self.sessions_of(self.course_id)), 0)
+        self.assertEqual(self.live_row(live_id).status, "ENDED")
+
 
 class TestLiveCancelAndIdentifierCompatibility(Group1World):
     """لغو live باید فقط وضعیت LiveSession را عوض کند؛ شناسه‌ی legacy هم امن resolve شود."""

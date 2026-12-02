@@ -27,13 +27,8 @@ data class TeacherClassItem(
     val grade_level: String? = "",
     val is_admin_approved: Boolean = false,
     val is_suspended: Boolean = false,
-    val students_preview: List<String>? = null, // New field added
-    val bg_color: String? = "#FFFFFF",
-    val total_debt: Long = 0,
-    val debt_to_teacher: Long = 0,
-    val debt_to_institute: Long = 0,
-    val unpaid_sessions: Int? = null,
-    val sessions_billed: Int? = null
+    val students_preview: List<String>? = null,
+    val bg_color: String? = "#FFFFFF"
 )
 
 data class TeacherPendingClassItem(
@@ -526,12 +521,9 @@ class TeacherClassAdapter(
         val code: TextView = v.findViewById(R.id.tvClassCode)
         val sub: TextView = v.findViewById(R.id.tvTeacherName)
         val status: TextView = v.findViewById(R.id.tvStatus)
-        val tvTeacherDebt: TextView = v.findViewById(R.id.tvTeacherDebt)
-        val tvInstituteDebt: TextView = v.findViewById(R.id.tvInstituteDebt)
-        val llStudentPreview: LinearLayout = v.findViewById(R.id.ll_student_preview) // Added View Binding
-        // FIX (گروه۳/آیتم۱۲): این دو در layout پیش‌فرض نمایان‌اند و آداپتر معلم قبلاً
-        // هرگز به آن‌ها دست نمی‌زد ⇒ دو دکمهٔ نمایانِ بی‌عملکرد در پنل معلم.
-        val tvDebtNote: TextView = v.findViewById(R.id.tvDebtSessionsNote)
+        val llStudentPreview: LinearLayout = v.findViewById(R.id.ll_student_preview)
+        val financialInfo: android.view.View = v.findViewById(R.id.llClassFinancialInfo)
+        // FIX (گروه۳/آیتم۱۲): دکمه‌های مدیریتی فقط برای ادمین/منشی نمایش داده می‌شوند.
         val btnSuspend: android.view.View = v.findViewById(R.id.btnSuspend)
         val btnRegisterInvoice: android.view.View = v.findViewById(R.id.btnRegisterInvoice)
     }
@@ -583,12 +575,8 @@ class TeacherClassAdapter(
         }
         holder.sub.visibility = if (holder.sub.text.isNullOrEmpty()) android.view.View.GONE else android.view.View.VISIBLE
 
-        // اعداد مالی از همان endpoint کلاس‌ها می‌آیند و در بنر معلم هم صریح bind می‌شوند.
-        holder.tvTeacherDebt.text = String.format("%,d", item.debt_to_teacher)
-        holder.tvInstituteDebt.text = String.format("%,d", item.debt_to_institute)
-        ClassBannerNotes.bindDebtNote(
-            holder.tvDebtNote, item.unpaid_sessions, item.sessions_billed, item.debt_to_teacher, item.debt_to_institute
-        )
+        // اطلاعات مالی/بدهی در کارت‌های پنل معلم نمایش داده نمی‌شوند.
+        holder.financialInfo.visibility = android.view.View.GONE
 
         // FIX (گروه۳/آیتم۱۲): تعلیق و ثبت حواله از اختیارات ادمین/منشی‌اند؛ در پنل معلم
         // پنهان می‌شوند (listener هم سمت ادمینِ ClassManagementActivity می‌ماند).

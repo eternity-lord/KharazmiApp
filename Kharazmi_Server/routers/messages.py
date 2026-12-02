@@ -6,7 +6,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, File, UploadFile, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, or_
+from sqlalchemy import and_, desc, or_
 
 import models
 from models import Conversation, ConversationParticipant, Message, Course, Student, Teacher, Enrollment, User
@@ -34,6 +34,81 @@ def validate_file(file: UploadFile) -> str:
         raise HTTPException(status_code=400, detail="فرمت فایل مجاز نیست.")
     return ext
 
+
+def _iran_day_bounds_utc_naive():
+    """UTC-naive storage bounds for the current Tehran calendar day."""
+    from zoneinfo import ZoneInfo
+
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    day_start_iran = now_utc.astimezone(ZoneInfo("Asia/Tehran")).replace(
+        hour=0, minute=0, second=0, microsecond=0,
+    )
+    day_end_iran = day_start_iran + datetime.timedelta(days=1)
+    utc = datetime.timezone.utc
+    return (
+        day_start_iran.astimezone(utc).replace(tzinfo=None),
+        day_end_iran.astimezone(utc).replace(tzinfo=None),
+    )
+
+
+def _conversation_audience(db: Session, conversation_id: int, sender_keys, sender_role: str):
+    sender_identities = {(key, sender_role) for key in sender_keys}
+    return {
+        (participant.user_id, participant.role)
+        for participant in db.query(ConversationParticipant).filter(
+            ConversationParticipant.conversation_id == conversation_id,
+        ).all()
+        if (participant.user_id, participant.role) not in sender_identities
+    }
+
+
+def _same_text_sent_to_audience_today(
+    db: Session, *, sender_id: int, sender_role: str, body: str,
+    audience, conversation_type: str, sender_keys=None,
+) -> bool:
+    """Deduplicate same-sender/same-text messages for the same audience that day."""
+    actor_keys = list(sender_keys or [sender_id])
+    actor_identities = {(key, sender_role) for key in actor_keys}
+    target_audience = set(audience) - actor_identities
+    day_start, next_day_start = _iran_day_bounds_utc_naive()
+    candidates = (
+        db.query(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .filter(
+            Conversation.type == conversation_type,
+            Message.sender_id == sender_id,
+            Message.sender_role == sender_role,
+            Message.body == body,
+            Message.is_deleted == False,
+            Message.created_at >= day_start,
+            Message.created_at < next_day_start,
+        )
+        .all()
+    )
+    for message in candidates:
+        if _conversation_audience(db, message.conversation_id, actor_keys, sender_role) == target_audience:
+            return True
+    return False
+
+
+def _is_soft_deleted_recipient(db: Session, subject_id: int, role: str) -> bool:
+    """Suspended recipients remain eligible; soft-deleted student/teacher profiles do not."""
+    if role == "student":
+        row = db.query(Student.is_deleted).filter(Student.id == subject_id).first()
+        return bool(row and row[0])
+    if role == "teacher":
+        row = db.query(Teacher.is_deleted).filter(Teacher.id == subject_id).first()
+        return bool(row and row[0])
+    return False
+
+
+def _ensure_message_actor_not_deleted(db: Session, keys, role: str) -> None:
+    """Teacher sessions can outlive a soft-delete; reject them without blocking suspension."""
+    if role == "teacher" and keys:
+        teacher = db.query(Teacher).filter(Teacher.id == keys[0]).first()
+        if teacher is not None and teacher.is_deleted:
+            raise HTTPException(status_code=403, detail="حساب حذف/آرشیو شده مجاز به استفاده از پیام‌رسان نیست")
+
 # Pydantic Schemas
 class ConversationCreateRequest(BaseModel):
     title: Optional[str] = None
@@ -45,7 +120,7 @@ class MessageSendRequest(BaseModel):
     body: str
 
 class BroadcastMessageRequest(BaseModel):
-    target_type: str  # "class", "role", "everyone"
+    target_type: str  # "class", "everyone"
     target_id: Optional[int] = None  # e.g., class_id if target_type == "class"
     body: str
 
@@ -60,6 +135,7 @@ def get_my_conversations(
     keys = resolve_participant_keys(db, session, role)
     if not keys:
         raise HTTPException(status_code=401, detail="نشست معتبر نیست؛ لطفاً دوباره وارد شوید")
+    _ensure_message_actor_not_deleted(db, keys, role)
     user_id = keys[0]
 
     # Find all conversations where current user is participant
@@ -101,6 +177,16 @@ def create_conversation(
     keys = resolve_participant_keys(db, session, role)
     if not keys:
         raise HTTPException(status_code=401, detail="نشست معتبر نیست؛ لطفاً دوباره وارد شوید")
+    _ensure_message_actor_not_deleted(db, keys, role)
+
+    if len(req.participant_ids) != len(req.participant_roles):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "recipient_information_incomplete",
+                "message": "اطلاعات را تکمیل کنید",
+            },
+        )
 
     # 1. Create Conversation
     new_conv = Conversation(
@@ -155,6 +241,7 @@ def get_conversation_history(
     keys = resolve_participant_keys(db, session, role)
     if not keys:
         raise HTTPException(status_code=401, detail="نشست معتبر نیست؛ لطفاً دوباره وارد شوید")
+    _ensure_message_actor_not_deleted(db, keys, role)
 
     # Safety Check: Verify user is participant
     is_part = db.query(ConversationParticipant).filter(ConversationParticipant.conversation_id == id, ConversationParticipant.user_id.in_(keys), ConversationParticipant.role == role).first()
@@ -191,11 +278,20 @@ def send_message(
     keys = resolve_participant_keys(db, session, role)
     if not keys:
         raise HTTPException(status_code=401, detail="نشست معتبر نیست؛ لطفاً دوباره وارد شوید")
+    _ensure_message_actor_not_deleted(db, keys, role)
 
     # Safety Check: Verify user is participant
     is_part = db.query(ConversationParticipant).filter(ConversationParticipant.conversation_id == id, ConversationParticipant.user_id.in_(keys), ConversationParticipant.role == role).first()
     if not is_part:
         raise HTTPException(status_code=403, detail="شما مجاز به ارسال پیام در این گفتگو نیستید (IDOR)")
+
+    conversation = db.query(Conversation).filter(Conversation.id == id).first()
+    audience = _conversation_audience(db, id, keys, role)
+    if _same_text_sent_to_audience_today(
+        db, sender_id=keys[0], sender_role=role, body=req.body,
+        audience=audience, conversation_type=conversation.type, sender_keys=keys,
+    ):
+        return {"message": "پیام با موفقیت ارسال شد"}
 
     new_msg = Message(
         conversation_id=id,
@@ -207,8 +303,16 @@ def send_message(
     db.commit()
     
     # Notification integration: notify other participants
-    other_parts = db.query(ConversationParticipant).filter(ConversationParticipant.conversation_id == id, ~ConversationParticipant.user_id.in_(keys)).all()
+    other_parts = db.query(ConversationParticipant).filter(
+        ConversationParticipant.conversation_id == id,
+        ~and_(
+            ConversationParticipant.user_id.in_(keys),
+            ConversationParticipant.role == role,
+        ),
+    ).all()
     for p in other_parts:
+        if _is_soft_deleted_recipient(db, p.user_id, p.role):
+            continue
         rid = resolve_notification_recipient(db, p.user_id, p.role)
         if rid is None:
             continue
@@ -255,22 +359,16 @@ def send_broadcast_message(
 ):
     if not req.body or not req.body.strip():
         raise HTTPException(status_code=400, detail="متن پیام نمی‌تواند خالی باشد")
+    if req.target_type not in {"everyone", "class"}:
+        raise HTTPException(status_code=400, detail="نوع گیرنده پیام گروهی نامعتبر است")
     if not authorization or len(authorization.split()) != 2:
         raise HTTPException(status_code=401, detail="نشست معتبر نیست؛ لطفاً دوباره وارد شوید")
     session = db.query(models.UserSession).filter(models.UserSession.token == authorization.split()[1]).first()
     keys = resolve_participant_keys(db, session, role)
     if not keys:
         raise HTTPException(status_code=401, detail="نشست معتبر نیست؛ لطفاً دوباره وارد شوید")
+    _ensure_message_actor_not_deleted(db, keys, role)
 
-    # Generate broad conversation
-    conv = Conversation(title="اعلان عمومی", type="broadcast")
-    db.add(conv)
-    db.flush()
-
-    # Add sender
-    self_part = ConversationParticipant(conversation_id=conv.id, user_id=keys[0], role=role)
-    db.add(self_part)
-    
     recipients = []
     
     if req.target_type == "everyone":
@@ -319,13 +417,30 @@ def send_broadcast_message(
 
         if not course_ids:
             raise HTTPException(status_code=400, detail="برای این اطلاعیه هیچ کلاس فعالی وجود ندارد")
-        enrolls = db.query(Enrollment).filter(
+        enrolls = db.query(Enrollment.student_id).join(
+            Student, Student.id == Enrollment.student_id,
+        ).filter(
             Enrollment.course_id.in_(course_ids),
             Enrollment.is_deleted == False,
+            Student.is_deleted == False,
         ).all()
         # A student enrolled in two of the teacher's classes must receive one
-        # broadcast, not duplicate participants/notifications.
-        recipients = list({(en.student_id, "student") for en in enrolls})
+        # broadcast, not duplicate participants/notifications. Suspension is
+        # deliberately not a filter; Q-031 only excludes soft-deleted profiles.
+        recipients = sorted({(student_id, "student") for student_id, in enrolls})
+
+    audience = set(recipients)
+    if _same_text_sent_to_audience_today(
+        db, sender_id=keys[0], sender_role=role, body=req.body,
+        audience=audience, conversation_type="broadcast", sender_keys=keys,
+    ):
+        return {"message": "پیام گروهی با موفقیت ارسال شد"}
+
+    # Create the broadcast only after validation/deduplication, so retries are write-free.
+    conv = Conversation(title="اعلان عمومی", type="broadcast")
+    db.add(conv)
+    db.flush()
+    db.add(ConversationParticipant(conversation_id=conv.id, user_id=keys[0], role=role))
 
     # Add recipients
     for pid, prole in recipients:

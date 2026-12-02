@@ -361,7 +361,7 @@ def start_live_session(
         "course_id": course.id,
         "status": live.status,
         "start_time": live.start_time,
-        "started_at_ts": live.started_at_ts,
+        "started_at_ts": int(live.started_at_ts) if live.started_at_ts is not None else None,
         "max_minutes": _get_live_max_minutes(db),
     }
 
@@ -436,13 +436,29 @@ def end_live_session(
         db.commit()
         raise
 
+    session_id = result.get("session_id")
+    details = result.get("details")
+    message = "جلسه‌ی زنده پایان یافت و محاسبات مالی انجام شد."
+    if session_id is None:
+        # No eligible attendance means no SessionLog was created. Keep the end_live
+        # response honest and complete for the LiveEndResponse financial DTO.
+        message = result.get("message") or message
+        if isinstance(details, dict):
+            details = {
+                "present_count": 0,
+                "cost_per_student": 0,
+                "teacher_share": 0,
+                "institute_share": 0,
+                **details,
+            }
+
     return {
-        "message": "جلسه‌ی زنده پایان یافت و محاسبات مالی انجام شد.",
+        "message": message,
         "live_session_id": live.id,
         "ended_automatically": live.ended_automatically,
-        "session_id": result.get("session_id"),
+        "session_id": session_id,
         "session_code": result.get("session_code"),
-        "details": result.get("details"),
+        "details": details,
     }
 
 
@@ -577,7 +593,7 @@ def get_current_live_session(
         "course_code": course.code if course else "",
         "status": live.status,
         "start_time": live.start_time,
-        "started_at_ts": live.started_at_ts,
+        "started_at_ts": int(live.started_at_ts) if live.started_at_ts is not None else None,
         "max_minutes": _get_live_max_minutes(db),
     }
 
@@ -1479,7 +1495,7 @@ def get_admin_live_sessions(
             "course_code": course.code if course else "",
             "teacher_name": display_name(teacher, "نامشخص"),
             "start_time": live.start_time,
-            "started_at_ts": live.started_at_ts,
+            "started_at_ts": int(live.started_at_ts) if live.started_at_ts is not None else None,
             "elapsed_minutes": elapsed_min,
             "total_enrolled": total_enrolled,
             "present": present,
@@ -1551,7 +1567,7 @@ def get_admin_live_session_roster(
         "course_code": course.code if course else "",
         "teacher_name": display_name(teacher, "نامشخص"),
         "start_time": live.start_time,
-        "started_at_ts": live.started_at_ts,
+        "started_at_ts": int(live.started_at_ts) if live.started_at_ts is not None else None,
         "elapsed_minutes": max(0, elapsed_min),
         "total_enrolled": len(students_list),
         "present": sum(1 for s in students_list if s["status"] in ("Present", "Late")),

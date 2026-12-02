@@ -111,24 +111,26 @@ class TestItems18To21TeacherAndAdminBanners(unittest.TestCase):
         self.assertRegex(body, r"val cardColor\s*=\s*item\.bg_color")
         self.assertIn("Color.parseColor(cardColor)", body)
 
-    def test_20_teacher_endpoint_exposes_the_same_debt_breakdown_as_admin_classes(self):
-        """منبع بدهی پنل معلم باید همان محاسبهٔ endpoint لیست کلاس‌های ادمین باشد."""
+    def test_20_teacher_class_list_omits_financial_breakdown_and_hides_card_section(self):
+        """پنل معلم داده و کنترل‌های مالی را از مسیر فهرست کلاس‌ها دریافت/نمایش نمی‌دهد."""
         src = py("routers/teachers.py")
         start = src.index('@router.get("/teachers/{teacher_id}/classes")')
         end = src.index('@router.get("/teachers/{teacher_id}/incomplete_classes")', start)
         route = src[start:end]
-        for key in ("total_debt", "debt_to_teacher", "debt_to_institute"):
-            self.assertIn(f'"{key}"', route, f"endpoint معلم باید {key} را برگرداند")
-        self.assertIn("calculate_enrollment_debt", route)
+        for key in ("total_debt", "debt_to_teacher", "debt_to_institute", "unpaid_sessions", "sessions_billed"):
+            self.assertNotIn(f'"{key}"', route, f"endpoint معلم نباید {key} را برگرداند")
+        self.assertNotIn("calculate_enrollment_debt", route)
+        self.assertNotIn("calculate_enrollment_debt_breakdown", route)
 
-        body = function_body(kt("TeacherDashboardActivity.kt"), "onBindViewHolder")
-        # بنر فقط دو بدهی قابل انتساب به همین کلاس را نشان می‌دهد؛ بدهی کل حذف شده است.
-        self.assertNotIn("tvTotalDebt", kt("TeacherDashboardActivity.kt"))
-        self.assertNotIn("tvTotalDebt", kt("ClassManagementActivity.kt"))
-        for view_id, field in (("tvTeacherDebt", "debt_to_teacher"),
-                               ("tvInstituteDebt", "debt_to_institute")):
-            self.assertIn(f"R.id.{view_id}", kt("TeacherDashboardActivity.kt"))
-            self.assertRegex(body, rf"holder\.{view_id}\.text.*item\.{field}")
+        activity = kt("TeacherDashboardActivity.kt")
+        body = function_body(activity, "onBindViewHolder")
+        self.assertIn("holder.financialInfo.visibility = android.view.View.GONE", body)
+        for view_id in ("tvTeacherDebt", "tvInstituteDebt", "tvDebtSessionsNote"):
+            self.assertNotIn(view_id, activity)
+        # The admin class-management adapter retains its dedicated finance display.
+        admin_body = function_body(kt("ClassManagementActivity.kt"), "onBindViewHolder")
+        self.assertIn("item.debt_to_teacher", admin_body)
+        self.assertIn("item.debt_to_institute", admin_body)
 
     def test_21_admin_class_banner_hides_unregistered_gender_text_only_in_admin_adapter(self):
         """gender_type در مدل می‌ماند؛ فقط چیپِ بنر مدیریت کلاس‌های ادمین مخفی می‌شود."""

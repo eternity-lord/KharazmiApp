@@ -36,12 +36,16 @@ class TestGroup7FinancialReportContracts(unittest.TestCase):
         self.assertIn("StudentStatementTeacher", activity)
         self.assertIn("TeacherProfileActivity", activity)
 
-    def test_teacher_dashboard_does_not_repeat_global_wallet_for_each_class(self):
+    def test_teacher_class_list_omits_financial_breakdown(self):
         teachers = read(os.path.join(ROOT, "routers", "teachers.py"))
-        calculations = read(os.path.join(ROOT, "financial_calculations.py"))
-        self.assertIn("calculate_enrollment_debt_breakdown", teachers)
-        self.assertIn("Transaction.enrollment_id", calculations)
-        self.assertNotIn("student_debt_teacher + student_debt_institute", teachers)
+        start = teachers.index('@router.get("/teachers/{teacher_id}/classes")')
+        end = teachers.index('@router.get("/teachers/{teacher_id}/incomplete_classes")', start)
+        route = teachers[start:end]
+        for field in ("total_debt", "debt_to_teacher", "debt_to_institute", "unpaid_sessions", "sessions_billed"):
+            self.assertNotIn(f'"{field}"', route)
+        self.assertNotIn("calculate_enrollment_debt", route)
+        self.assertNotIn("calculate_enrollment_debt_breakdown", route)
+        self.assertNotIn("student_debt_teacher + student_debt_institute", route)
 
 
 class TestGroup7AdminSessionAndApprovalContracts(unittest.TestCase):

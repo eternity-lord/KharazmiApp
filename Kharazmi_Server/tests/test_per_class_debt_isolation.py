@@ -496,12 +496,15 @@ class TestPerClassDebtIsolation(unittest.TestCase):
             authorization=self._admin(), sub_role="admin",
         )
         teacher_rows = {row["id"]: row for row in teacher_classes}
-        self.assertEqual(teacher_rows[self.course_a.id]["total_debt"], 1000)
-        self.assertEqual(teacher_rows[self.course_b.id]["total_debt"], 0)
-        self.assertEqual(teacher_rows[self.course_b.id]["debt_to_teacher"], 0)
-        self.assertEqual(teacher_rows[self.course_b.id]["debt_to_institute"], 0)
+        self.assertEqual(teacher_rows[self.course_a.id]["course_title"], "کلاس A")
         self.assertEqual(teacher_rows[self.course_b.id]["course_title"], "کلاس B")
         self.assertEqual(teacher_rows[self.course_b.id]["teacher_name"], "معلم مشترک")
+        financial_fields = {
+            "total_debt", "debt_to_teacher", "debt_to_institute",
+            "unpaid_sessions", "sessions_billed",
+        }
+        for course_id in (self.course_a.id, self.course_b.id):
+            self.assertTrue(financial_fields.isdisjoint(teacher_rows[course_id]))
 
     def test_class_row_sums_equal_class_totals_on_every_export_path(self):
         classes = {row["id"]: row for row in get_all_classes(db=self.db, _="admin")}

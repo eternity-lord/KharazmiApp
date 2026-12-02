@@ -180,8 +180,9 @@
             android:layout_marginBottom="@dimen/spacing_normal"
         />
 
-        <!-- Financial Info -->
+        <!-- Financial Info: visible in admin class management only; hidden by teacher dashboard adapter. -->
         <LinearLayout
+            android:id="@+id/llClassFinancialInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"

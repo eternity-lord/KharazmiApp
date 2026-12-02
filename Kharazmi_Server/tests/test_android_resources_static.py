@@ -853,9 +853,12 @@ class TestArchivedClassesRedesignGuard(unittest.TestCase):
     def test_9g_restore_flow_moved_intact_with_confirm_and_warnings_dialog(self):
         confirm = _kotlin_function_body(self.detail, "private fun confirmRestoreArchivedClass(")
         self.assertIn("main_trash_restore_confirm_msg", confirm)
-        self.assertIn("restoreArchivedClass(courseId)", confirm)
+        self.assertIn("restoreArchivedClass(courseId, includeFinancialHistory.isChecked)", confirm)
+        self.assertIn("arch_restore_include_financial", confirm)
         restore = _kotlin_function_body(self.detail, "private fun restoreArchivedClass(")
-        self.assertIn("ClassRestoreRequest()", restore)
+        self.assertIn("ClassRestoreRequest(includeFinancialHistory = includeFinancialHistory)", restore)
+        self.assertIn("financialRestoreAvailable", confirm)
+        self.assertIn("arch_restore_include_financial", confirm)
         self.assertIn("warnings", restore)
         self.assertIn("AlertDialog", restore)
         self.assertIn("CancellationException", restore)
@@ -896,18 +899,24 @@ class TestClassBannerPerClassNoteGuard(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertIn('android:visibility="gone"', m.group(0))
 
-    def test_10b_both_banners_bind_the_note_from_their_own_row(self):
-        for src in (self.mgmt, self.teacher):
-            self.assertIn("R.id.tvDebtSessionsNote", src)
-            self.assertIn("ClassBannerNotes.bindDebtNote(", src)
-            self.assertIn("item.unpaid_sessions", src)
-            self.assertIn("item.sessions_billed", src)
+    def test_10b_only_admin_class_management_binds_financial_note(self):
+        # The teacher adapter intentionally hides the entire financial sub-layout;
+        # only the admin class-management screen binds per-class debt notes.
+        self.assertIn("R.id.tvDebtSessionsNote", self.mgmt)
+        self.assertIn("ClassBannerNotes.bindDebtNote(", self.mgmt)
+        self.assertIn("item.unpaid_sessions", self.mgmt)
+        self.assertIn("item.sessions_billed", self.mgmt)
+        self.assertIn("holder.financialInfo.visibility = android.view.View.GONE", self.teacher)
+        self.assertNotIn("R.id.tvDebtSessionsNote", self.teacher)
+        self.assertNotIn("ClassBannerNotes.bindDebtNote(", self.teacher)
 
-    def test_10c_models_carry_new_fields_nullable(self):
-        for decl in ("data class ClassListItem(", "data class TeacherClassItem("):
-            fields = _kotlin_declaration(self.models + self.teacher, decl)
-            self.assertRegex(fields, r"unpaid_sessions: Int\? = null", decl)
-            self.assertRegex(fields, r"sessions_billed: Int\? = null", decl)
+    def test_10c_admin_model_carries_nullable_counts_teacher_model_omits_finance(self):
+        fields = _kotlin_declaration(self.models, "data class ClassListItem(")
+        self.assertRegex(fields, r"unpaid_sessions: Int\? = null", "ClassListItem")
+        self.assertRegex(fields, r"sessions_billed: Int\? = null", "ClassListItem")
+        teacher_fields = _kotlin_declaration(self.teacher, "data class TeacherClassItem(")
+        for field in ("total_debt", "debt_to_teacher", "debt_to_institute", "unpaid_sessions", "sessions_billed"):
+            self.assertNotIn(field, teacher_fields)
 
     def test_10d_note_hidden_for_old_server_and_for_no_debt(self):
         body = _kotlin_function_body(self.notes, "fun debtNoteRes(")

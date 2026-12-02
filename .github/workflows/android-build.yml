@@ -1,0 +1,65 @@
+name: Android Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  assemble-debug:
+    name: Assemble debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept Android SDK licenses and install Android 34
+        shell: bash
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            echo "::error::sdkmanager not found at $SDKMANAGER"
+            exit 1
+          fi
+
+          # Ignore yes(1)'s expected SIGPIPE, but preserve sdkmanager's exit status.
+          set +e
+          yes | "$SDKMANAGER" --licenses
+          LICENSE_STATUS="${PIPESTATUS[1]}"
+          set -e
+          if [[ "$LICENSE_STATUS" -ne 0 ]]; then
+            echo "::error::sdkmanager --licenses failed with status $LICENSE_STATUS"
+            exit "$LICENSE_STATUS"
+          fi
+
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Make Gradle wrapper executable
+        working-directory: KharazmiAdmin
+        run: chmod +x gradlew
+
+      - name: Assemble debug APK
+        working-directory: KharazmiAdmin
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-debug-apk
+          path: KharazmiAdmin/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7

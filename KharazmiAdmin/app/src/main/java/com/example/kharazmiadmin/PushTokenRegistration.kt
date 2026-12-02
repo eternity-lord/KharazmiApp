@@ -29,7 +29,11 @@ object PushTokenRegistration {
         val appContext = context.applicationContext
         val firebaseApp = firebaseAppOrNull(appContext) ?: return
         try {
-            FirebaseMessaging.getInstance(firebaseApp).token
+            if (firebaseApp.name == FirebaseApp.DEFAULT_APP_NAME) {
+                FirebaseMessaging.getInstance().token
+            } else {
+                firebaseApp.get(FirebaseMessaging::class.java).token
+            }
                 .addOnSuccessListener { token -> rememberAndRegister(appContext, token) }
                 .addOnFailureListener { error ->
                     Log.w(TAG, "FCM token refresh failed; login remains available", error)

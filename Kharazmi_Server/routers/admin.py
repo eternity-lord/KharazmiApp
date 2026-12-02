@@ -29,15 +29,22 @@ from financial_calculations import (
     MAX_TEACHER_SESSION_PRICE,
 )
 
-router = APIRouter()
-
+"""
+روتر مدیریت (Admin Router)
+این روتر تمام نقاط انتهایی مربوط به مدیریت موسسه، کلاس‌ها، معلمان، دانش‌آموزان، مالیات‌ها، و گزارش‌ها را مدیریت می‌کند.
+توابع: مدیریت کلاس‌ها، معلمان، دانش‌آموزان، مالیات‌ها، گزارش‌ها، و تنظیمات.
+"""
 
 @router.get("/admin/today_summary")
 def get_admin_today_summary(
     db: Session = Depends(get_db),
     sub_role: str = Depends(check_user_login),
 ):
-    """Real-time read-only summary for the admin dashboard."""
+    """
+    خلاصه واقعی و فقط خواندنی برای داشبورد مدیر.
+    ورودی: توکن دسترسی مدیر یا منشی.
+    خروجی: داده‌های خلاصه (تعداد کلاس‌ها، دانش‌آموزان، معلمان، و ...)
+    """
     if sub_role not in ("admin", "secretary"):
         raise HTTPException(
             status_code=403,
@@ -49,6 +56,12 @@ def get_admin_today_summary(
     return build_admin_today_summary(db=db, sub_role=sub_role)
 
 
+"""
+آمار داشبورد (Dashboard Stats)
+این نقطه انتهایی آمار کلی دانش‌آموزان، کلاس‌ها، و تراکنش‌های فعال را برمی‌گرداند.
+ورودی: توکن دسترسی مدیر یا منشی.
+خروجی: آمار دانش‌آموزان، کلاس‌ها، و تراکنش‌های فعال.
+"""
 @router.get("/dashboard/stats")
 def get_dashboard_stats(db: Session = Depends(get_db), _: str = Depends(check_admin_or_secretary_access)):  # FIX (L14/Y3): آمار داشبورد — فقط کارکنان
     student_count = db.query(Student).filter(Student.is_deleted == False).count()
@@ -103,6 +116,12 @@ def get_dashboard_stats(db: Session = Depends(get_db), _: str = Depends(check_ad
     }
 
 
+"""
+آزمایش محاسبه بدهی (Test Debt Calculation)
+این نقطه انتهایی برای تست محاسبه بدهی دانش‌آموزان و معلمان استفاده می‌شود.
+ورودی: توکن دسترسی مدیر.
+خروجی: نتایج محاسبه بدهی.
+"""
 @router.get("/test/debt_calculation")
 def test_debt_calculation(db: Session = Depends(get_db), _: str = Depends(check_admin_access)):
     """Test endpoint to verify debt calculation logic"""
@@ -156,6 +175,12 @@ class AttendanceSubmitData(BaseModel):
     items: List[AttendanceItem]
 
 
+"""
+ارسال پیامک (Send SMS)
+این نقطه انتهایی پیامک‌های دسته‌ای را برای گروه‌های مختلف ارسال می‌کند.
+ورودی: گروه هدف (تمام دانش‌آموزان، تمام معلمان، بدهکاران) و متن پیام.
+خروجی: تعداد ارسال‌شده و ثبت لاگ.
+"""
 @router.post("/sms/send")
 def send_sms(req: SmsSendRequest, db: Session = Depends(get_db), _: str = Depends(check_admin_or_secretary_access)):  # FIX (audit-v2/#10): ارسال گروهی فقط ادمین/منشی
     count = 0
@@ -188,6 +213,12 @@ def _mask_otp_codes(text: Optional[str]) -> Optional[str]:
     return _OTP_MASK_RE.sub("***", text)
 
 
+"""
+تاریخچه پیامک‌ها (SMS History)
+این نقطه انتهایی لیست تاریخچه پیامک‌های ارسال‌شده را برمی‌گرداند.
+ورودی: توکن دسترسی مدیر یا منشی.
+خروجی: لیست تاریخچه پیامک‌ها.
+"""
 @router.get("/sms/history", response_model=List[SmsHistoryItem])
 def get_sms_history(db: Session = Depends(get_db), _: str = Depends(check_admin_or_secretary_access)):  # FIX (L14/R1-align): تاریخچه برای منشی هم باز — چون ارسال (تکی+گروهی) دارد، ندیدن تاریخچه ناسازگار بود.
     logs = db.query(models.SmsLog).order_by(desc(models.SmsLog.id)).all()
@@ -208,6 +239,12 @@ def get_sms_history(db: Session = Depends(get_db), _: str = Depends(check_admin_
 # ==========================================
 
 
+"""
+لیست معلمان در انتظار تایید (Pending Teachers)
+این نقطه انتهایی لیست معلمان در انتظار تایید را برمی‌گرداند.
+ورودی: شناسه شعبه (اختیاری)، توکن دسترسی مدیر.
+خروجی: لیست معلمان در انتظار تایید.
+"""
 @router.get("/teachers/pending", response_model=List[PendingTeacherItem])
 def get_pending_teachers(
     branch_id: Optional[int] = None,
@@ -276,6 +313,12 @@ def _teacher_in_scope(db: Session, teacher, authorization: Optional[str]) -> boo
     return teacher.branch_id == resolved_branch or teacher.branch_id is None
 
 
+"""
+تایید معلم (Approve Teacher)
+این نقطه انتهایی معلم در انتظار را تایید می‌کند.
+ورودی: شناسه معلم، توکن دسترسی مدیر.
+خروجی: پیام موفقیت و وضعیت جدید.
+"""
 @router.post("/teachers/approve/{teacher_id}")
 def approve_teacher(teacher_id: int, db: Session = Depends(get_db),
                     authorization: Optional[str] = Header(None),
@@ -289,6 +332,12 @@ def approve_teacher(teacher_id: int, db: Session = Depends(get_db),
     return {"message": "معلم با موفقیت تایید شد و اکنون می‌تواند وارد شود"}
 
 
+"""
+رد معلم (Reject Teacher)
+این نقطه انتهایی معلم در انتظار را رد می‌کند.
+ورودی: شناسه معلم، توکن دسترسی مدیر.
+خروجی: پیام موفقیت.
+"""
 @router.delete("/teachers/reject/{teacher_id}")
 def reject_teacher(teacher_id: int, db: Session = Depends(get_db),
                    authorization: Optional[str] = Header(None),
@@ -304,6 +353,12 @@ def reject_teacher(teacher_id: int, db: Session = Depends(get_db),
     return {"message": "درخواست ثبت‌نام معلم رد و آرشیو شد"}
 
 
+"""
+تعلیق معلم (Suspend Teacher)
+این نقطه انتهایی معلم را تعلیق می‌کند.
+ورودی: شناسه معلم، توکن دسترسی مدیر.
+خروجی: پیام موفقیت و وضعیت جدید.
+"""
 @router.post("/admin/teachers/{teacher_id}/suspend")
 def suspend_teacher(teacher_id: int, db: Session = Depends(get_db), _: str = Depends(check_admin_or_secretary_access)):  # FIX H10-S: تعلیق فقط ادمین/منشی (الگوی C1)
     teacher = db.query(Teacher).filter(Teacher.id == teacher_id, Teacher.is_deleted == False).first()
@@ -318,6 +373,12 @@ def suspend_teacher(teacher_id: int, db: Session = Depends(get_db), _: str = Dep
     return {"message": f"معلم {status_text}", "is_suspended": teacher.is_suspended}
 
 
+"""
+حذف معلم (Delete Teacher)
+این نقطه انتهایی معلم را حذف می‌کند.
+ورودی: شناسه معلم، توکن دسترسی مدیر.
+خروجی: پیام موفقیت.
+"""
 @router.delete("/admin/teachers/{teacher_id}")
 def delete_teacher(teacher_id: int, db: Session = Depends(get_db), _: str = Depends(check_admin_access)):
     teacher = db.query(Teacher).filter(Teacher.id == teacher_id, Teacher.is_deleted == False).first()
@@ -344,6 +405,12 @@ def delete_teacher(teacher_id: int, db: Session = Depends(get_db), _: str = Depe
     return {"message": "معلم با موفقیت حذف (آرشیو) شد"}
 
 
+"""
+رد درخواست حذف کلاس (Reject Class Deletion Request)
+این نقطه انتهایی درخواست حذف کلاس را رد می‌کند.
+ورودی: شناسه دوره، دلیل رد، توکن دسترسی مدیر.
+خروجی: پیام موفقیت.
+"""
 @router.delete("/admin/reject_class/{course_id}")
 def reject_class(
     course_id: int,
@@ -408,6 +475,12 @@ def reject_class(
 # ==========================================
 
 
+"""
+پروفایل کامل دانش‌آموز (Full Student Profile)
+این نقطه انتهایی پروفایل کامل دانش‌آموز را برمی‌گرداند.
+ورودی: شناسه دانش‌آموز، توکن دسترسی مدیر.
+خروجی: پروفایل کامل دانش‌آموز، ثبت‌نام‌ها، بدهی‌ها، و ...
+"""
 @router.get("/admin/students/{id}/full_profile")
 def get_student_full_profile(id: int, authorization: Optional[str] = Header(None), db: Session = Depends(get_db), role: str = Depends(check_user_login)):
     # FIX (L14/Y1): بازنویسی کامل تله‌ی گارد نصفه (مشابه students.py:414) — شاگرد/ولیِ غریبه دیگر رد نمی‌شوند.
@@ -651,6 +724,12 @@ def update_share_config(data: ShareConfigModel, db: Session = Depends(get_db), _
     return {"message": "تنظیمات سهم آموزشگاه ذخیره شد"}
 
 
+"""
+کلاس‌های در انتظار تایید (Pending Classes)
+این نقطه انتهایی لیست کلاس‌های در انتظار تایید را برمی‌گرداند.
+ورودی: توکن دسترسی مدیر.
+خروجی: لیست کلاس‌های در انتظار تایید.
+"""
 @router.get("/admin/pending_classes")
 def get_pending_classes(db: Session = Depends(get_db), authorization: Optional[str] = Header(None), sub_role: str = Depends(check_user_login)):
     # FIX (L14/Y3): کلاس‌های درانتظار — کارکنان کامل؛ معلم فقط پیشنهادهای خودش (پیگیری ثبت از ClassSetup)؛ شاگرد/ولی 403.
@@ -758,6 +837,12 @@ def approve_class(course_id: int, db: Session = Depends(get_db), _: str = Depend
     return {"message": "تایید شد", "price_warning": _price_warning}
 
 
+"""
+مخاطبین والدین (Parent Contacts)
+این نقطه انتهایی مخاطبین والدین را برمی‌گرداند.
+ورودی: شناسه کلاس (اختیاری)، جستجوی متن، توکن دسترسی مدیر.
+خروجی: لیست مخاطبین والدین.
+"""
 @router.get("/admin/parent_contacts")
 def get_parent_contacts(
     class_id: Optional[int] = None,
@@ -1312,6 +1397,12 @@ def update_transaction(id: int, data: TransactionUpdate, db: Session = Depends(g
 # 1. حذف کامل دانش‌آموز به همراه سوابق
 
 
+"""
+حذف دانش‌آموز (Delete Student)
+این نقطه انتهایی دانش‌آموز را حذف می‌کند.
+ورودی: شناسه دانش‌آموز، توکن دسترسی مدیر.
+خروجی: پیام موفقیت.
+"""
 @router.delete("/admin/students/{id}")
 def delete_student(id: int, db: Session = Depends(get_db), _: str = Depends(check_admin_access)):
     st = db.query(Student).filter(Student.id == id, Student.is_deleted == False).first()
@@ -1334,6 +1425,12 @@ def delete_student(id: int, db: Session = Depends(get_db), _: str = Depends(chec
 # 2. تغییر وضعیت تعلیق (فعال/غیرفعال)
 
 
+"""
+تعلیق/فعالسازی دانش‌آموز (Toggle Suspend Student)
+این نقطه انتهایی دانش‌آموز را تعلیق یا فعال می‌کند.
+ورودی: شناسه دانش‌آموز، توکن دسترسی مدیر.
+خروجی: پیام موفقیت و وضعیت جدید.
+"""
 @router.post("/admin/students/{id}/toggle_suspend")
 def toggle_suspend_student(id: int, db: Session = Depends(get_db), _: str = Depends(check_admin_or_secretary_access)):  # FIX H10-S: تعلیق فقط ادمین/منشی (الگوی C1)
     st = db.query(Student).filter(Student.id == id, Student.is_deleted == False).first()
@@ -1577,6 +1674,12 @@ def suspend_bulk_classes(req: BulkSuspendRequest, db: Session = Depends(get_db),
         "results": results
     }
 
+"""
+تنظیمات موسسه (Institute Settings)
+این نقطه انتهایی تنظیمات موسسه را برمی‌گرداند.
+ورودی: توکن دسترسی مدیر یا منشی.
+خروجی: تنظیمات موسسه.
+"""
 @router.get("/admin/institute_settings")
 def get_institute_settings(db: Session = Depends(get_db), sub_role: str = Depends(check_user_login)):
     # FIX (L14/Y3): تنظیمات — شاگرد/ولی 403؛ معلم نسخه‌ی بدون شماره‌کارت (رسید حضور/فاکتور)؛ کارکنان کامل.
@@ -1595,6 +1698,12 @@ def get_institute_settings(db: Session = Depends(get_db), sub_role: str = Depend
         return data
     return settings
 
+"""
+به‌روزرسانی تنظیمات موسسه (Update Institute Settings)
+این نقطه انتهایی تنظیمات موسسه را به‌روزرسانی می‌کند.
+ورودی: داده‌های تنظیمات، توکن دسترسی مدیر یا منشی.
+خروجی: پیام موفقیت و تنظیمات به‌روزرسانی‌شده.
+"""
 @router.put("/admin/institute_settings")
 def update_institute_settings(data: InstituteSettingsModel, db: Session = Depends(get_db), _: str = Depends(check_admin_access)):
     settings = db.query(InstituteSettings).first()
@@ -1634,6 +1743,12 @@ def update_institute_settings(data: InstituteSettingsModel, db: Session = Depend
     db.refresh(settings)
     return {"message": "تنظیمات آموزشگاه با موفقیت بروزرسانی شد", "settings": settings}
 
+"""
+آپلود لوگوی موسسه (Upload Institute Logo)
+این نقطه انتهایی لوگوی موسسه را آپلود می‌کند.
+ورودی: فایل لوگو، توکن دسترسی مدیر یا منشی.
+خروجی: پیام موفقیت، مسیر لوگو، و آدرس URL.
+"""
 @router.post("/admin/institute_settings/upload_logo")
 async def upload_institute_logo(file: UploadFile = File(...), db: Session = Depends(get_db), _: str = Depends(check_admin_access)):
     settings = db.query(InstituteSettings).first()
@@ -2639,12 +2754,24 @@ def restore_deleted_class(
     }
 
 
+"""
+جدول قیمت‌گذاری (Pricing Table)
+این نقطه انتهایی جدول قیمت‌گذاری را برمی‌گرداند.
+ورودی: توکن دسترسی مدیر.
+خروجی: جدول قیمت‌گذاری.
+"""
 @router.get("/admin/pricing_table")
 def get_pricing_table(db: Session = Depends(get_db), _: str = Depends(check_admin_access)):
     from models import PricingTable
     return db.query(PricingTable).all()
 
 
+"""
+به‌روزرسانی جدول قیمت‌گذاری (Update Pricing Table)
+این نقطه انتهایی جدول قیمت‌گذاری را به‌روزرسانی می‌کند.
+ورودی: داده‌های قیمت‌گذاری، توکن دسترسی مدیر.
+خروجی: پیام موفقیت و جدول به‌روزرسانی‌شده.
+"""
 @router.put("/admin/pricing_table")
 def update_pricing_table(data: PricingTableUpdateModel, db: Session = Depends(get_db), _: str = Depends(check_admin_access)):
     from models import PricingTable
@@ -2662,6 +2789,12 @@ def update_pricing_table(data: PricingTableUpdateModel, db: Session = Depends(ge
     return {"message": "جدول قیمت‌گذاری با موفقیت بروزرسانی شد"}
 
 
+"""
+جستجوی دانش‌آموزان (Search Students)
+این نقطه انتهایی دانش‌آموزان را جستجو می‌کند.
+ورودی: متن جستجو، توکن دسترسی مدیر.
+خروجی: لیست دانش‌آموزان.
+"""
 @router.get("/admin/students/search", response_model=List[PersonListItem])
 def search_admin_students(query: Optional[str] = None, db: Session = Depends(get_db), sub_role: str = Depends(check_user_login)):
     # FIX (L14/Y1): جستجوی سراسری PII شاگردان — فقط کارکنان (ادمین/منشی/معلم). شاگرد/ولی 403.
@@ -2692,6 +2825,12 @@ def search_admin_students(query: Optional[str] = None, db: Session = Depends(get
     ]
 
 
+"""
+جستجوی معلمان (Search Teachers)
+این نقطه انتهایی معلمان را جستجو می‌کند.
+ورودی: متن جستجو، توکن دسترسی مدیر.
+خروجی: لیست معلمان.
+"""
 @router.get("/admin/teachers/search", response_model=List[PersonListItem])
 def search_admin_teachers(query: Optional[str] = None, db: Session = Depends(get_db), sub_role: str = Depends(check_user_login)):
     # FIX (L14/Y2): جستجوی سراسری PII معلمان — فقط کارکنان (ادمین/منشی/معلم؛ معلم برای PersonList). شاگرد/ولی 403.
@@ -2739,6 +2878,12 @@ class TeacherCredentialsUpdateRequest(BaseModel):
     mobile: str
     card_number: Optional[str] = None
 
+"""
+اعتبارنامه معلم (Teacher Credentials)
+این نقطه انتهایی اعتبارنامه معلم را برمی‌گرداند.
+ورودی: شناسه معلم، توکن دسترسی مدیر.
+خروجی: اعتبارنامه معلم.
+"""
 @router.get("/admin/teachers/{id}/credentials", response_model=TeacherCredentialsResponse)
 def get_teacher_credentials(id: int, db: Session = Depends(get_db), _: str = Depends(check_admin_access)):
     teacher = db.query(Teacher).filter(Teacher.id == id, Teacher.is_deleted == False).first()
@@ -2756,6 +2901,12 @@ def get_teacher_credentials(id: int, db: Session = Depends(get_db), _: str = Dep
         card_number=teacher.card_number
     )
 
+"""
+بازنشانی رمز عبور معلم (Reset Teacher Password)
+این نقطه انتهایی رمز عبور معلم را بازنشانی می‌کند.
+ورودی: شناسه معلم، توکن دسترسی مدیر.
+خروجی: پیام موفقیت، کد جدید، و رمز عبور جدید.
+"""
 @router.post("/admin/teachers/{id}/credentials/reset_password")
 def reset_teacher_password(id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user), _: str = Depends(check_admin_access)):
     teacher = db.query(Teacher).filter(Teacher.id == id, Teacher.is_deleted == False).first()
@@ -2804,6 +2955,12 @@ def reset_teacher_password(id: int, db: Session = Depends(get_db), current_user 
         "new_password": new_password
     }
 
+"""
+به‌روزرسانی اعتبارنامه معلم (Update Teacher Credentials)
+این نقطه انتهایی اعتبارنامه معلم را به‌روزرسانی می‌کند.
+ورودی: شناسه معلم، داده‌های اعتبارنامه، توکن دسترسی مدیر.
+خروجی: پیام موفقیت.
+"""
 @router.put("/admin/teachers/{id}/credentials")
 def update_teacher_credentials(id: int, data: TeacherCredentialsUpdateRequest, db: Session = Depends(get_db), current_user = Depends(get_current_user), _: str = Depends(check_admin_access)):
     teacher = db.query(Teacher).filter(Teacher.id == id, Teacher.is_deleted == False).first()
@@ -2880,6 +3037,12 @@ def _session_problem_flags(db: Session, session: SessionLog) -> list[str]:
     return flags
 
 
+"""
+تاریخچه جلسات (Session History)
+این نقطه انتهایی تاریخچه جلسات را برمی‌گرداند.
+ورودی: تاریخ از، تاریخ تا، فیلترها، توکن دسترسی مدیر.
+خروجی: لیست تاریخچه جلسات، تعداد، و فیلترها.
+"""
 @router.get("/admin/session_history")
 def admin_session_history(
     date_from: Optional[str] = None, date_to: Optional[str] = None,
@@ -2973,6 +3136,12 @@ def admin_session_history(
                              headers={"Content-Disposition": "attachment; filename=session_history.xlsx"})
 
 
+"""
+بازگشایی جلسه (Reopen Session)
+این نقطه انتهایی جلسه را بازگشایی می‌کند.
+ورودی: شناسه جلسه، دلیل، توکن دسترسی مدیر.
+خروجی: پیام موفقیت و شناسه جلسه.
+"""
 @router.post("/admin/session_history/{session_id}/reopen")
 def reopen_admin_session(
     session_id: int, reason: str, db: Session = Depends(get_db), _: str = Depends(check_admin_access)
